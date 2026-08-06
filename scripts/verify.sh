@@ -10,10 +10,23 @@ for script in "$PROJECT_DIR"/scripts/*.sh; do bash -n "$script"; done
 swift build --package-path "$PROJECT_DIR"
 swift run --package-path "$PROJECT_DIR" -Xswiftc -DSELF_TEST Serein
 
-if swift -e 'import XCTest' >/dev/null 2>&1 || swift -e 'import Testing' >/dev/null 2>&1; then
-    swift test --package-path "$PROJECT_DIR"
+TEST_LOG="$(mktemp "${TMPDIR:-/tmp}/serein-swift-test.XXXXXX")"
+cleanup() {
+    if [ -f "$TEST_LOG" ]; then find "$TEST_LOG" -delete; fi
+}
+trap cleanup EXIT
+
+if swift test --package-path "$PROJECT_DIR" > "$TEST_LOG" 2>&1; then
+    cat "$TEST_LOG"
 else
-    printf 'Framework test modules are unavailable in this Command Line Tools-only environment; self-check covered the core contracts.\n'
+    TEST_STATUS=$?
+    cat "$TEST_LOG"
+    if grep -F "no such module 'Testing'" "$TEST_LOG" >/dev/null; then
+        printf 'Swift Testing is unavailable in the selected Command Line Tools-only toolchain; the embedded self-check covered the core contracts.\n'
+    else
+        printf 'Framework tests failed with status %s.\n' "$TEST_STATUS" >&2
+        exit "$TEST_STATUS"
+    fi
 fi
 
 printf 'Verification completed.\n'
