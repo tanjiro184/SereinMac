@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Serein</string>
+    <key>CFBundleExecutable</key>
+    <string>Serein</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.tanjiro184.Serein</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Serein</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Serein asks Finder to empty the Trash only when you explicitly confirm the critical Empty Trash action.</string>
+    <key>NSAppDataUsageDescription</key>
+    <string>Serein inspects only the application data locations for modules you explicitly scan or review, and freezes exact targets before any operation.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Serein reads file metadata in Documents only for the read-only Large-file Scout; it never selects those files for cleanup.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Serein reads file metadata in Downloads only for read-only large-file and old-download insights; it never selects those files for cleanup.</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 Serein contributors. MIT licensed.</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+</dict>
+</plist>

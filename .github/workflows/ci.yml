@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify, test, and package
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Show toolchain
+        run: |
+          set -euo pipefail
+          sw_vers
+          swift --version
+          xcodebuild -version
+
+      - name: Run safety contract and framework tests
+        run: scripts/verify.sh
+
+      - name: Build Universal 2 app
+        env:
+          VERSION: 0.1.0
+          BUILD_NUMBER: ${{ github.run_number }}
+          SIGN_IDENTITY: '-'
+          UNIVERSAL: '1'
+        run: scripts/build-app.sh
+
+      - name: Package local ad hoc DMG and ZIP
+        env:
+          VERSION: 0.1.0
+          SIGN_IDENTITY: '-'
+        run: scripts/package-dmg.sh
+
+      - name: Verify final containers
+        run: |
+          set -euo pipefail
+          ARCHS="$(lipo -archs dist/Serein.app/Contents/MacOS/Serein)"
+          case " $ARCHS " in *" arm64 "*) ;; *) exit 1 ;; esac
+          case " $ARCHS " in *" x86_64 "*) ;; *) exit 1 ;; esac
+          test "$(printf '%s\n' "$ARCHS" | wc -w | tr -d ' ')" = "2"
+
+          (
+            cd dist
+            shasum -a 256 -c SHA256SUMS.txt
+            if grep -F "$GITHUB_WORKSPACE" SHA256SUMS.txt; then
+              printf 'Checksums must contain relative basenames only.\n' >&2
+              exit 1
+            fi
+          )
+
+          VERIFY_ROOT="$(mktemp -d "${RUNNER_TEMP}/serein-zip.XXXXXX")"
+          trap 'if [ -d "$VERIFY_ROOT" ]; then find "$VERIFY_ROOT" -depth -delete; fi' EXIT
+          ditto -x -k dist/Serein-0.1.0.zip "$VERIFY_ROOT"
+          codesign --verify --deep --strict --verbose=2 "$VERIFY_ROOT/Serein.app"
+          test "$(lipo -archs "$VERIFY_ROOT/Serein.app/Contents/MacOS/Serein" | wc -w | tr -d ' ')" = "2"

@@ -1,0 +1,70 @@
+name: Bug report
+description: Report a reproducible Serein defect without exposing private data.
+title: "[Bug]: "
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For data loss, path escape, command injection, permission bypass, or release-integrity issues, stop and use the private process in SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Serein version or commit
+      placeholder: 0.1.0 / commit SHA
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS and hardware
+      placeholder: macOS 15.x, Apple silicon / Intel
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: Module ID
+      placeholder: system.user-logs
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Simulation
+        - Real Recovery staging
+        - Fixed command
+        - Restore
+        - Critical action
+        - Read-only interface or scan
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Remove usernames, full paths, secrets, command output, and personal filenames.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction with disposable fixtures
+      description: Do not reproduce destructive behavior against real personal data.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Safety checks
+      options:
+        - label: I removed private paths, secrets, and personal data from this report.
+          required: true
+        - label: I used disposable fixture data or simulation where possible.
+          required: true

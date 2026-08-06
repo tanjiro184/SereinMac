@@ -1,0 +1,47 @@
+name: Feature request
+description: Propose a transparent, conservative improvement.
+title: "[Feature]: "
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: User problem
+      description: Describe the problem without assuming a particular implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: operation
+    attributes:
+      label: Likely operation type
+      options:
+        - Read-only insight
+        - Recovery staging
+        - Fixed command
+        - Critical irreversible action
+        - Interface or documentation only
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Exact scope, consequences, and rollback
+      description: Include proposed paths/command, permissions, age gates, reversibility, and important exclusions.
+    validations:
+      required: true
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Project principles
+      options:
+        - label: This proposal does not require a generic shell or remotely supplied rule.
+          required: true
+        - label: I understand that a broad personal-file or system-root mutation needs exceptional threat-model review.
+          required: true

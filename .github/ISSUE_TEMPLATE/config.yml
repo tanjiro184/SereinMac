@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Private security report
+    url: https://github.com/tanjiro184/SereinMac/security/advisories/new
+    about: Report data-loss, path, command, permission, credential, or release-integrity vulnerabilities privately.

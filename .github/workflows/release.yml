@@ -1,0 +1,169 @@
+name: Developer ID release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Numeric bundle version, for example 0.1.0
+        required: true
+        default: 0.1.0
+      tag:
+        description: Git release tag, for example v0.1.0-beta
+        required: true
+        default: v0.1.0-beta
+      draft:
+        description: Create a draft release
+        type: boolean
+        required: true
+        default: true
+      prerelease:
+        description: Mark as a prerelease
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: serein-developer-id-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Sign, notarize, attest, and draft
+    runs-on: macos-15
+    timeout-minutes: 120
+    environment: release
+    env:
+      VERSION: ${{ inputs.version }}
+      RELEASE_TAG: ${{ inputs.tag }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate release inputs
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf 'Version must be numeric semantic versioning: %s\n' "$VERSION" >&2
+            exit 1
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            printf 'Invalid release tag: %s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            printf 'Tag already exists: %s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
+
+      - name: Run safety verification
+        run: scripts/verify.sh
+
+      - name: Import Developer ID and notary credentials
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          CERTIFICATE_PATH="$RUNNER_TEMP/developer-id.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/serein-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)$(uuidgen)"
+          printf '%s' "$CERTIFICATE_BASE64" | /usr/bin/base64 -D > "$CERTIFICATE_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+
+          SIGN_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          if [ -z "$SIGN_IDENTITY" ]; then
+            printf 'No Developer ID Application identity was imported.\n' >&2
+            exit 1
+          fi
+
+          xcrun notarytool store-credentials "serein-ci" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --keychain "$KEYCHAIN_PATH" \
+            --validate
+
+          printf 'KEYCHAIN_PATH=%s\n' "$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          printf 'KEYCHAIN_PASSWORD=%s\n' "$KEYCHAIN_PASSWORD" >> "$GITHUB_ENV"
+          printf 'CERTIFICATE_PATH=%s\n' "$CERTIFICATE_PATH" >> "$GITHUB_ENV"
+          printf 'SIGN_IDENTITY=%s\n' "$SIGN_IDENTITY" >> "$GITHUB_ENV"
+          printf 'NOTARY_PROFILE=serein-ci\n' >> "$GITHUB_ENV"
+          printf 'NOTARY_KEYCHAIN=%s\n' "$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          printf '::add-mask::%s\n' "$KEYCHAIN_PASSWORD"
+
+      - name: Build signed Universal 2 app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          UNIVERSAL: '1'
+        run: scripts/build-app.sh
+
+      - name: Package signed containers
+        run: scripts/package-dmg.sh
+
+      - name: Notarize, staple, assess, and finalize checksums
+        run: scripts/notarize.sh
+
+      - name: Verify final files
+        run: |
+          set -euo pipefail
+          test -f "dist/Serein-${VERSION}.dmg"
+          test -f "dist/Serein-${VERSION}.zip"
+          test -f dist/SHA256SUMS.txt
+          test -f dist/notarization-log.json
+          (
+            cd dist
+            shasum -a 256 -c SHA256SUMS.txt
+          )
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/Serein-${{ inputs.version }}.dmg
+            dist/Serein-${{ inputs.version }}.zip
+            dist/SHA256SUMS.txt
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          FLAGS=()
+          if [ "$DRAFT" = "true" ]; then FLAGS+=(--draft); fi
+          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" \
+            --target "$GITHUB_SHA" \
+            --title "Serein ${VERSION} — technical preview" \
+            --notes-file .github/RELEASE_TEMPLATE.md \
+            "${FLAGS[@]}" \
+            "dist/Serein-${VERSION}.dmg" \
+            "dist/Serein-${VERSION}.zip" \
+            dist/SHA256SUMS.txt \
+            dist/notarization-log.json
+
+      - name: Delete temporary signing material
+        if: always()
+        run: |
+          set +e
+          if [ -n "${KEYCHAIN_PATH:-}" ]; then security delete-keychain "$KEYCHAIN_PATH"; fi
+          if [ -n "${CERTIFICATE_PATH:-}" ] && [ -f "$CERTIFICATE_PATH" ]; then find "$CERTIFICATE_PATH" -delete; fi
