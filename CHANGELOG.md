@@ -2,7 +2,7 @@
 
 All notable Serein changes are recorded here. The project follows semantic versioning after the technical-preview phase.
 
-## [Unreleased]
+## [0.2.0-beta] — 2026-08-07
 
 ### Added
 
