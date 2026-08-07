@@ -34,6 +34,8 @@ extension MaintenanceCategory {
         switch self {
         case .insights: SereinTheme.ice
         case .system: SereinTheme.teal
+        case .interface: Color.blue
+        case .network: Color.mint
         case .browsers: Color.cyan
         case .communication: SereinTheme.violet
         case .development: Color.indigo

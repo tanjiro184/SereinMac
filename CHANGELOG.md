@@ -4,7 +4,46 @@ All notable Serein changes are recorded here. The project follows semantic versi
 
 ## [Unreleased]
 
-- Developer ID signing and Apple notarization await the project owner’s Apple Developer credentials.
+### Added
+
+- **System settings engine.** A new `.preference` operation writes macOS defaults
+  through `/usr/bin/defaults` with a structured argument vector — never a shell
+  string. The value currently in force is read back from the machine, so a switch
+  always shows reality rather than an assumption, and the value you reviewed is
+  frozen into the plan before anything is written.
+- **30 system settings** across Finder (12), Dock (10), screenshots (3) and
+  Safari (5), in two new categories: **Interface** and **Network**.
+- **Command sequences.** A new `.commands` operation runs several fixed commands
+  in order. Each executable is resolved, verified and fingerprinted individually,
+  exactly as a single command already was; the first failure stops the sequence.
+- **Administrator execution.** Commands may now declare `privileged: true`. macOS
+  presents its own authentication window through `osascript`; Serein never sees,
+  stores or transmits the password. The argument vector stays structured until the
+  last moment, then every element is single-quoted, so no catalogue value can
+  escape its argument.
+- **8 new tools**: rotate system logs, update security definitions, relaunch the
+  Finder/Dock/menu bar, rebuild the icon cache, flush DNS, measure connection
+  quality, list DNS resolvers, list listening ports.
+- Nine new self-checks covering settings reachability, absolute executable paths,
+  quoting against shell injection, AppleScript escaping, and the rule that
+  administrator privilege is a permission rather than a risk tier.
+
+### Changed
+
+- Catalogue grows from 62 to **100 modules**: 88 standard, 10 sensitive,
+  2 critical. The sensitive and critical tiers are deliberately unchanged.
+- Module counts in the interface are now derived from the catalogue instead of
+  being hard-coded, so they can no longer drift from reality.
+- The confirmation sheet no longer offers to "Stage in Recovery" when a plan moves
+  no files; it says "Apply plan" and states that nothing is deleted or moved.
+
+### Notes
+
+- The BSD `periodic` scripts were **not** ported: `/usr/sbin/periodic` and
+  `/etc/periodic` no longer ship with macOS 26. `newsyslog -F` covers the part
+  that still exists.
+- Developer ID signing and Apple notarization await the project owner’s Apple
+  Developer credentials.
 - Public stable binary release remains gated on signed/notarized quarantine testing.
 
 ## [0.1.0] — 2026-08-06

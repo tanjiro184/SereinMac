@@ -18,7 +18,8 @@ Sources/SereinApp/
 ├── App/
 │   └── SereinApp.swift                 application entry point
 ├── Catalog/
-│   └── ActionCatalog.swift             authoritative 50 / 10 / 2 inventory
+│   ├── ActionCatalog.swift             authoritative 88 / 10 / 2 inventory
+│   └── ActionCatalog+Preferences.swift  settings, network and privileged tools
 ├── Models/
 │   └── MaintenanceModels.swift         catalogue, scan, plan, journal, outcome models
 ├── Services/
@@ -118,7 +119,7 @@ sequenceDiagram
     participant Scan as ScanEngine
     participant Planner as FileTargetPlanner
     UI->>State: Smart Scan
-    State->>Scan: scan(50 standard actions)
+    State->>Scan: scan(88 standard actions)
     alt read-only insight
         Scan->>Scan: local diagnostic
     else recoverable module

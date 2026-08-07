@@ -3,7 +3,12 @@ import Foundation
 enum ActionCatalog {
     static let all: [MaintenanceAction] = standard + sensitive + critical
 
-    static let standard: [MaintenanceAction] = [
+    /// Modules de risque standard : le socle historique, complété par les
+    /// réglages système et les outils réseau ajoutés dans
+    /// `ActionCatalog+Preferences.swift`.
+    static let standard: [MaintenanceAction] = core + addedStandardModules
+
+    private static let core: [MaintenanceAction] = [
         insight(
             "insights.disk-capacity", "Storage capacity", "Free and used volume space",
             "Reports total and available capacity for the home volume without changing the disk.",

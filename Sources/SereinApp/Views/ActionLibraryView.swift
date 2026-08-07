@@ -9,7 +9,7 @@ struct ActionLibraryView: View {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top) {
                     SectionHeader(
-                        eyebrow: "62 TRANSPARENT MODULES",
+                        eyebrow: "\(ActionCatalog.all.count) TRANSPARENT MODULES",
                         title: "Action Library",
                         subtitle: "Every action explains its target, risk, reversibility, and required permission before you select it."
                     )
@@ -17,7 +17,7 @@ struct ActionLibraryView: View {
                     HStack(spacing: 8) {
                         Button("Clear") { state.clearSelection() }
                             .buttonStyle(.bordered)
-                        Button("Select 50 standard") { state.selectAllStandard() }
+                        Button("Select \(ActionCatalog.standard.count) standard") { state.selectAllStandard() }
                             .buttonStyle(.borderedProminent)
                             .tint(SereinTheme.teal)
                     }
@@ -49,6 +49,7 @@ struct ActionLibraryView: View {
         }
         .safeAreaInset(edge: .bottom) { selectionBar }
         .navigationTitle("Action Library")
+        .task { state.refreshPreferenceStates() }
     }
 
     private var filters: some View {
@@ -133,6 +134,63 @@ private struct ActionCard: View {
     private var result: ActionScanResult? { state.scanResults[action.id] }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            selectionButton
+            // Le sélecteur de valeur vit hors du bouton de sélection : imbriqué
+            // dedans, ses clics seraient absorbés par le bouton parent.
+            if case .preference(let spec) = action.operation {
+                preferenceControl(spec)
+            }
+        }
+        .sereinCard(padding: 16)
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(selected ? action.risk.color.opacity(0.75) : (hovered ? action.category.color.opacity(0.35) : .clear), lineWidth: selected ? 1.5 : 1)
+        )
+        .scaleEffect(hovered ? 1.006 : 1)
+        .onHover { hovered = $0 }
+        .animation(.spring(response: 0.25, dampingFraction: 0.80), value: hovered)
+        .animation(.easeInOut(duration: 0.16), value: selected)
+    }
+
+    @ViewBuilder
+    private func preferenceControl(_ spec: PreferenceSpec) -> some View {
+        let binding = Binding<String>(
+            get: { state.preferenceSelection(for: action) ?? spec.fallbackOptionID },
+            set: { state.selectPreference(action, optionID: $0) }
+        )
+
+        HStack(spacing: 10) {
+            Label("Value to apply", systemImage: "slider.horizontal.3")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+            switch spec.style {
+            case .toggle:
+                Picker("", selection: binding) {
+                    ForEach(spec.options) { option in
+                        Text(option.label).tag(option.id)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 190)
+
+            case .choice:
+                Picker("", selection: binding) {
+                    ForEach(spec.options) { option in
+                        Text(option.label).tag(option.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: 190)
+            }
+        }
+        .disabled(state.isExecuting)
+    }
+
+    private var selectionButton: some View {
         Button {
             state.toggle(action)
         } label: {
@@ -173,6 +231,11 @@ private struct ActionCard: View {
                         Label("Full Disk Access", systemImage: "lock.fill")
                             .foregroundStyle(state.protectedAccessDetected ? SereinTheme.success : SereinTheme.warning)
                     }
+                    if action.operation.requiresAdministrator {
+                        Label("Administrator", systemImage: "key.fill")
+                            .foregroundStyle(SereinTheme.warning)
+                            .help("macOS will ask for your password in its own window. Serein never sees it.")
+                    }
                     Spacer()
                     if let result, result.candidateBytes > 0 {
                         Text(ByteCountFormatter.serein.string(fromByteCount: result.candidateBytes) + " to stage")
@@ -190,15 +253,6 @@ private struct ActionCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .sereinCard(padding: 16)
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(selected ? action.risk.color.opacity(0.75) : (hovered ? action.category.color.opacity(0.35) : .clear), lineWidth: selected ? 1.5 : 1)
-        )
-        .scaleEffect(hovered ? 1.006 : 1)
-        .onHover { hovered = $0 }
-        .animation(.spring(response: 0.25, dampingFraction: 0.80), value: hovered)
-        .animation(.easeInOut(duration: 0.16), value: selected)
     }
 
     @ViewBuilder
@@ -206,6 +260,9 @@ private struct ActionCard: View {
         switch action.operation {
         case .inspect:
             Label("Read-only", systemImage: "eye.circle")
+                .foregroundStyle(SereinTheme.ice)
+        case .preference:
+            Label("System setting", systemImage: "slider.horizontal.3")
                 .foregroundStyle(SereinTheme.ice)
         default:
             Label(action.reversible ? "Recoverable" : "Not reversible", systemImage: action.reversible ? "arrow.uturn.backward.circle" : "xmark.shield")

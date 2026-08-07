@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.md">Read in English</a></p>
 
-Serein est une application Swift/SwiftUI indépendante. Elle propose exactement **62 modules** : **50 standards**, **10 à utiliser avec précaution** et **2 à utiliser avec une précaution extrême**. Elle ne transforme jamais ces niveaux de risque en un bouton magique opaque.
+Serein est une application Swift/SwiftUI indépendante. Elle propose exactement **100 modules** : **88 standards**, **10 à utiliser avec précaution** et **2 à utiliser avec une précaution extrême**. Elle ne transforme jamais ces niveaux de risque en un bouton magique opaque.
 
 > [!NOTE]
 > **La version 0.1.0 est une préversion technique.** Le code source et un paquet local Universal 2 signé ad hoc sont terminés et vérifiés. La première distribution binaire publique reste volontairement bloquée jusqu’à ce que le propriétaire fournisse sa véritable identité Apple Developer ID et que l’artefact exact obtienne le statut de notarisation Apple `Accepted`.
@@ -44,19 +44,19 @@ Serein est une application Swift/SwiftUI indépendante. Elle propose exactement 
 L’interface macOS comprend :
 
 - une vue d’ensemble et un indicateur prudent des accès protégés ;
-- Smart Care, limité aux 50 modules standards ;
-- une bibliothèque recherchable et filtrable de 62 modules ;
+- Smart Care, limité aux 88 modules standards ;
+- une bibliothèque recherchable et filtrable de 100 modules ;
 - une simulation et une revue chemin par chemin ;
 - des confirmations graduées selon le risque ;
 - les manifestes Recovery, l’historique et la restauration ;
 - un centre de sécurité décrivant les règles réellement appliquées ;
 - les apparences système, claire et sombre.
 
-## Le modèle 50 / 10 / 2
+## Le modèle 88 / 10 / 2
 
 | Niveau | Nombre | Sélection automatique | Confirmation réelle | Retour arrière |
 |---|---:|---|---|---|
-| Standard | 50 | Smart Scan peut inspecter ; neuf choix conservateurs sont initialement sélectionnés | Revue du plan exact | Lecture seule ou déplacement Recovery |
+| Standard | 88 | Smart Scan peut inspecter ; neuf choix conservateurs sont initialement sélectionnés | Revue du plan exact | Lecture seule, déplacement Recovery, ou écriture d'un réglage relu |
 | Avec précaution | 10 | Jamais | Plan exact, case explicite et délai de 3 secondes | 5 déplacements Recovery, 5 commandes fixes non annulables |
 | Précaution extrême | 2 | Jamais ; caché derrière le mode expert | Action seule, phrase unique, case, 10 secondes et authentification du propriétaire du Mac | Irréversible |
 
@@ -65,7 +65,15 @@ Les deux actions critiques sont :
 - **Vider définitivement la Corbeille** — Serein inventorie les Corbeilles visibles de l’utilisateur sur les volumes montés, bloque si elles changent, puis demande à Finder de les vider. Phrase : `EMPTY TRASH PERMANENTLY`.
 - **Purger Serein Recovery** — Serein inventorie et revérifie son coffre local exact avant suppression. Phrase : `PURGE SEREIN RECOVERY`.
 
-L’inventaire autoritatif des 62 modules, leurs chemins, commandes et limites se trouve dans [docs/FEATURES.md](docs/FEATURES.md).
+### Réglages système et outils administrateur
+
+Deux moteurs s’ajoutent aux quatre d’origine.
+
+**Les réglages** écrivent les préférences macOS via `/usr/bin/defaults` avec un vecteur d’arguments structuré — jamais une chaîne shell. La valeur réellement en vigueur est relue sur la machine avant l’affichage de l’interrupteur : il montre donc la réalité, pas une hypothèse. Et la valeur que vous avez relue est gelée dans le plan avant toute écriture. Trente réglages couvrent le Finder, le Dock, les captures d’écran et Safari. Tous sont réversibles : appliquer l’autre valeur rétablit le comportement précédent.
+
+**Les outils administrateur** existent parce qu’une partie de la maintenance exige réellement root. macOS affiche sa propre fenêtre d’authentification ; Serein ne voit, ne stocke et ne transmet jamais le mot de passe, et ne laisse aucun assistant privilégié installé entre deux exécutions. Le vecteur d’arguments reste structuré jusqu’au dernier moment, puis chaque élément est mis entre apostrophes : aucune valeur du catalogue ne peut s’échapper de son argument — un auto-test le vérifie avec un argument délibérément hostile. Le privilège administrateur est traité comme une **permission, pas comme un niveau de risque** : un module qui demande seulement un mot de passe conserve le niveau que ses conséquences justifient, et porte une étiquette distincte. Le raisonnement complet est dans [docs/SAFETY.md](docs/SAFETY.md).
+
+L’inventaire autoritatif des 100 modules, leurs chemins, commandes et limites se trouve dans [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Installation
 
@@ -147,7 +155,7 @@ scripts/verify.sh
 
 Le harnais vérifie notamment :
 
-- les comptes exacts `50 / 10 / 2 / 62` et les identifiants uniques ;
+- les comptes exacts `88 / 10 / 2 / 100` et les identifiants uniques ;
 - l’absence de shell générique ;
 - le rejet des lots critiques mélangés ;
 - les frontières globales et par action ;
@@ -162,7 +170,7 @@ Le harnais vérifie notamment :
 | Élément | État |
 |---|---|
 | Application SwiftUI native | Prête en préversion technique |
-| Catalogue 62 modules | Prêt et verrouillé par tests |
+| Catalogue 100 modules | Prêt et verrouillé par tests |
 | Plan exact, revérification, journal write-ahead et restauration | Prêts et auto-testés |
 | Artefact local Universal 2 | Vérifié (`arm64` + `x86_64`) |
 | DMG, ZIP et SHA-256 propres | Vérifiés localement avec signature ad hoc |

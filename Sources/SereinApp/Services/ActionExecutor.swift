@@ -119,30 +119,61 @@ actor ActionExecutor {
                 }
 
             case .command(let command):
+                await runSequence(
+                    [command], action: action, plannedAction: plannedAction, dryRun: dryRun,
+                    commandCount: &commandCount, failedOperations: &failedOperations, notes: &notes
+                )
+
+            case .commands(let commands):
+                await runSequence(
+                    commands, action: action, plannedAction: plannedAction, dryRun: dryRun,
+                    commandCount: &commandCount, failedOperations: &failedOperations, notes: &notes
+                )
+
+            case .preference(let spec):
+                guard let selection = plannedAction.preferenceSelection else {
+                    failedOperations += 1
+                    notes.append("\(action.title): \(SereinError.preferenceSelectionMissing(action.id).localizedDescription)")
+                    break
+                }
+                guard let option = spec.option(id: selection) else {
+                    failedOperations += 1
+                    notes.append("\(action.title): \(SereinError.unknownPreferenceOption(selection).localizedDescription)")
+                    break
+                }
+
                 if dryRun {
-                    notes.append("Would run: \(command.preview)")
-                } else {
-                    do {
-                        let executableTarget = try plannedExecutable(in: plannedAction, command: command)
-                        for guardTarget in plannedAction.guardTargets {
-                            try planner.revalidateGuardTarget(guardTarget)
-                        }
-                        if action.id == "critical.empty-trash" {
-                            let expectedTrashGuards = plannedAction.guardTargets.filter {
-                                $0.rule.label == "Trash inventory guard"
-                            }
-                            let currentTrashGuards = try planner.refreshedTrashGuards(actionID: action.id)
-                            guard guardsMatch(expectedTrashGuards, currentTrashGuards) else {
-                                throw SereinError.stalePlan
-                            }
-                        }
-                        let output = try await run(command, executablePath: executableTarget.path)
-                        commandCount += 1
-                        notes.append(output.isEmpty ? "Completed: \(command.preview)" : output)
-                    } catch {
-                        failedOperations += 1
-                        notes.append("\(action.title): \(error.localizedDescription)")
+                    notes.append("Would set \(spec.domain) \(spec.key) to “\(option.label)”.")
+                    for command in PreferenceCommandFactory.applyCommands(for: spec, option: option) {
+                        notes.append("Would run: \(command.preview)")
                     }
+                    break
+                }
+
+                // L'écriture doit réussir ; la relance des processus est
+                // tolérante, `killall` échouant si l'app n'est pas lancée.
+                let writeCommand = PreferenceCommandFactory.writeCommand(for: spec, option: option)
+                do {
+                    for guardTarget in plannedAction.guardTargets {
+                        try planner.revalidateGuardTarget(guardTarget)
+                    }
+                    let target = try plannedExecutable(in: plannedAction, command: writeCommand)
+                    _ = try await run(writeCommand, executablePath: target.path)
+                    commandCount += 1
+                    notes.append("Set \(spec.domain) \(spec.key) to “\(option.label)”.")
+
+                    for relaunch in PreferenceCommandFactory.relaunchCommands(for: spec) {
+                        do {
+                            let relaunchTarget = try plannedExecutable(in: plannedAction, command: relaunch)
+                            _ = try await run(relaunch, executablePath: relaunchTarget.path)
+                            commandCount += 1
+                        } catch {
+                            notes.append("\(action.title): \(relaunch.arguments.first ?? "process") was not running; nothing to relaunch.")
+                        }
+                    }
+                } catch {
+                    failedOperations += 1
+                    notes.append("\(action.title): \(error.localizedDescription)")
                 }
 
             case .special(.purgeRecoveryVault):
@@ -256,13 +287,59 @@ actor ActionExecutor {
         return url
     }
 
+    /// Exécute une suite de commandes gelées dans le plan. La première qui
+    /// échoue interrompt la suite : enchaîner après une erreur reviendrait à
+    /// agir sur un état différent de celui qui a été relu.
+    private func runSequence(
+        _ commands: [CommandSpec],
+        action: MaintenanceAction,
+        plannedAction: PlannedAction,
+        dryRun: Bool,
+        commandCount: inout Int,
+        failedOperations: inout Int,
+        notes: inout [String]
+    ) async {
+        if dryRun {
+            for command in commands { notes.append("Would run: \(command.preview)") }
+            return
+        }
+
+        do {
+            for guardTarget in plannedAction.guardTargets {
+                try planner.revalidateGuardTarget(guardTarget)
+            }
+            if action.id == "critical.empty-trash" {
+                let expectedTrashGuards = plannedAction.guardTargets.filter {
+                    $0.rule.label == "Trash inventory guard"
+                }
+                let currentTrashGuards = try planner.refreshedTrashGuards(actionID: action.id)
+                guard guardsMatch(expectedTrashGuards, currentTrashGuards) else {
+                    throw SereinError.stalePlan
+                }
+            }
+            for command in commands {
+                guard !Task.isCancelled else { throw SereinError.commandFailed("cancelled") }
+                let target = try plannedExecutable(in: plannedAction, command: command)
+                let output = try await run(command, executablePath: target.path)
+                commandCount += 1
+                notes.append(output.isEmpty ? "Completed: \(command.preview)" : output)
+            }
+        } catch {
+            failedOperations += 1
+            notes.append("\(action.title): \(error.localizedDescription)")
+        }
+    }
+
+    /// Retrouve, parmi les exécutables gelés dans le plan, celui qui correspond
+    /// à cette commande précise. Une séquence en gèle plusieurs : on ne peut donc
+    /// plus se contenter du premier garde rencontré.
     private func plannedExecutable(
         in plannedAction: PlannedAction,
         command: CommandSpec
     ) throws -> PlannedFileTarget {
-        guard let target = plannedAction.guardTargets.first(where: { $0.rule.label == "Command executable" }),
-              command.executableCandidates.contains(target.path),
-              fileManager.isExecutableFile(atPath: target.path) else {
+        guard let target = plannedAction.guardTargets.first(where: {
+            $0.rule.label == "Command executable" && command.executableCandidates.contains($0.path)
+        }), fileManager.isExecutableFile(atPath: target.path) else {
             throw SereinError.planMismatch
         }
         return target
@@ -279,7 +356,63 @@ actor ActionExecutor {
               fileManager.isExecutableFile(atPath: executablePath) else {
             throw SereinError.unavailableCommand(executablePath)
         }
+        let arguments = command.arguments.map { $0 == "~" ? resolver.homeURL.path : $0 }
+        if command.privileged {
+            return try await runPrivileged(executablePath: executablePath, arguments: arguments)
+        }
+        return try await launch(executable: executablePath, arguments: arguments)
+    }
 
+    // MARK: - Élévation de privilèges
+    //
+    // macOS n'offre que deux façons d'exécuter en root depuis une application :
+    // un assistant privilégié installé par SMJobBless — qui exige un certificat
+    // Developer ID — ou `osascript` et son `do shell script … with administrator
+    // privileges`, qui affiche la fenêtre d'authentification du système.
+    //
+    // Serein retient la seconde, mais sans jamais construire de ligne de commande
+    // à partir de texte libre : le vecteur d'arguments reste structuré jusqu'au
+    // dernier moment, puis chaque élément est mis entre apostrophes. Aucune
+    // valeur du catalogue ne peut donc s'échapper de son argument, et rien de ce
+    // que saisit l'utilisateur n'atteint jamais un shell.
+
+    private static let osascriptPath = "/usr/bin/osascript"
+
+    private func runPrivileged(executablePath: String, arguments: [String]) async throws -> String {
+        guard fileManager.isExecutableFile(atPath: Self.osascriptPath) else {
+            throw SereinError.unavailableCommand(Self.osascriptPath)
+        }
+        let shellCommand = ([executablePath] + arguments)
+            .map(Self.singleQuoted)
+            .joined(separator: " ")
+        let script = "do shell script \"\(Self.appleScriptEscaped(shellCommand))\" with administrator privileges"
+
+        do {
+            return try await launch(executable: Self.osascriptPath, arguments: ["-e", script])
+        } catch SereinError.commandFailed(let message) {
+            // AppleScript signale un refus par l'erreur -128.
+            if message.contains("-128") || message.localizedCaseInsensitiveContains("User canceled") {
+                throw SereinError.administratorAuthorizationDeclined
+            }
+            throw SereinError.commandFailed(message)
+        }
+    }
+
+    /// Enferme une valeur dans une paire d'apostrophes, en refermant puis
+    /// rouvrant la citation autour de chaque apostrophe interne. Le résultat ne
+    /// peut contenir aucun métacaractère actif pour le shell.
+    static func singleQuoted(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// Échappe la chaîne pour l'insérer dans un littéral AppleScript.
+    static func appleScriptEscaped(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private func launch(executable: String, arguments: [String]) async throws -> String {
         let captureURL = resolver.temporaryURL
             .appendingPathComponent("serein-command-\(UUID().uuidString).log")
         guard fileManager.createFile(atPath: captureURL.path, contents: nil) else {
@@ -290,8 +423,8 @@ actor ActionExecutor {
         let handle = try FileHandle(forWritingTo: captureURL)
         defer { try? handle.close() }
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = command.arguments.map { $0 == "~" ? resolver.homeURL.path : $0 }
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
         process.standardOutput = handle
         process.standardError = handle
         try process.run()

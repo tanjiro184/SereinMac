@@ -46,7 +46,9 @@ struct ExecutionConfirmationView: View {
                             .font(.title2.bold())
                         Text(isSimulation
                              ? "Serein will calculate every target and outcome without moving files or running commands."
-                             : risk.explanation)
+                             : (risk == .standard && !stagesFiles
+                                ? "Nothing is deleted or moved. Serein runs exactly the commands listed below, and nothing else."
+                                : risk.explanation))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -159,9 +161,15 @@ struct ExecutionConfirmationView: View {
         }
     }
 
+    /// Vrai quand le plan ne déplace aucun fichier — réglages système, commandes
+    /// et diagnostics. Le vocabulaire du coffre Recovery n'a alors aucun sens.
+    private var stagesFiles: Bool {
+        (plan?.fileTargetCount ?? 0) > 0
+    }
+
     private var confirmationTitle: String {
         switch risk {
-        case .standard: "Stage selected items?"
+        case .standard: stagesFiles ? "Stage selected items?" : "Apply the reviewed plan?"
         case .sensitive: "Proceed with care?"
         case .critical: "Confirm an irreversible operation"
         }
@@ -170,7 +178,7 @@ struct ExecutionConfirmationView: View {
     private var proceedTitle: String {
         if isSimulation { return "Run simulation" }
         return switch risk {
-        case .standard: "Stage in Recovery"
+        case .standard: stagesFiles ? "Stage in Recovery" : "Apply plan"
         case .sensitive: "Execute reviewed plan"
         case .critical: "Execute critical action"
         }
@@ -280,23 +288,75 @@ private struct PlanReviewRow: View {
             .foregroundStyle(SereinTheme.success)
 
         case .command(let command):
+            commandDetails([command])
+
+        case .commands(let commands):
+            commandDetails(commands)
+
+        case .preference(let spec):
             VStack(alignment: .leading, spacing: 5) {
-                Label("Fixed command — no shell", systemImage: "terminal.fill")
+                Label("System setting — written with defaults, no shell", systemImage: "slider.horizontal.3")
                     .foregroundStyle(action.risk.color)
-                Text(command.preview)
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                if let executable = plannedAction.guardTargets.first(where: { $0.rule.label == "Command executable" }) {
-                    Text("Executable: \(executable.path)")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                if let selection = plannedAction.preferenceSelection,
+                   let option = spec.option(id: selection) {
+                    Text("\(spec.domain) \(spec.key) → \(option.label)")
+                        .font(.caption.monospaced())
                         .textSelection(.enabled)
+                    ForEach(
+                        Array(PreferenceCommandFactory.applyCommands(for: spec, option: option).enumerated()),
+                        id: \.offset
+                    ) { _, command in
+                        Text(command.preview)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                } else {
+                    Text("No value selected — nothing will be written.")
+                        .font(.caption)
+                        .foregroundStyle(SereinTheme.critical)
                 }
             }
 
         case .special(.purgeRecoveryVault):
             Label("Permanent removal of the inventoried Serein Recovery vault", systemImage: "externaldrive.badge.xmark")
                 .foregroundStyle(SereinTheme.critical)
+        }
+    }
+
+    @ViewBuilder
+    private func commandDetails(_ commands: [CommandSpec]) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(
+                commands.count == 1 ? "Fixed command — no shell" : "\(commands.count) fixed commands, run in order — no shell",
+                systemImage: "terminal.fill"
+            )
+            .foregroundStyle(action.risk.color)
+
+            if commands.contains(where: { $0.privileged }) {
+                Label(
+                    "macOS will ask for administrator authorisation. Serein never sees your password.",
+                    systemImage: "key.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(SereinTheme.critical)
+            }
+
+            ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
+                Text(command.privileged ? "sudo \(command.preview)" : command.preview)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+            }
+
+            ForEach(
+                plannedAction.guardTargets.filter { $0.rule.label == "Command executable" },
+                id: \.id
+            ) { executable in
+                Text("Executable: \(executable.path)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
         }
     }
 }
