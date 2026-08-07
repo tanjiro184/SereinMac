@@ -20,7 +20,7 @@
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-7aa7ff"></a>
 </p>
 
-Serein is a distinct Swift/SwiftUI application built around the idea that macOS maintenance should be native, local, and auditable. It contains **62 modules**: **50 standard**, **10 sensitive**, and **2 critical**. The interface never folds those risk levels into a vague “one-click fix”.
+Serein is a distinct Swift/SwiftUI application built around the idea that macOS maintenance should be native, local, and auditable. It contains **100 modules**: **88 standard**, **10 sensitive**, and **2 critical**. The interface never folds those risk levels into a vague “one-click fix”.
 
 > [!NOTE]
 > **0.1.0 is a technical preview.** The source and a locally installable Universal 2 ad hoc package are complete and verified. The first public binary release remains deliberately blocked until the owner supplies a real Apple Developer ID identity and the exact artifact is accepted by Apple’s notarization service.
@@ -55,27 +55,35 @@ The native `NavigationSplitView` interface includes:
 
 - overview and privacy-permission status;
 - Smart Care scan restricted to standard modules;
-- searchable/filterable library of all 62 modules;
+- searchable/filterable library of all 100 modules;
 - exact, expiring target plans and graduated confirmation sheets;
 - local recovery manifests and one-click restore;
 - an explicit safety center documenting enforced invariants;
 - light/dark/system appearance through native macOS materials.
 
-## The 50 / 10 / 2 model
+## The 88 / 10 / 2 model
 
 | Level | Count | Automatic selection | Confirmation | Recovery |
 |---|---:|---|---|---|
-| Standard | 50 | Smart Scan may inspect; nine conservative defaults are initially selected | Exact plan review | Read-only or moved to Serein Recovery |
+| Standard | 88 | Smart Scan may inspect; nine conservative defaults are initially selected | Exact plan review | Read-only, moved to Serein Recovery, or a reviewed setting write |
 | Use with care | 10 | Never | Exact plan + acknowledgement + 3-second delay | Five Recovery moves; five fixed commands without rollback |
 | Extreme caution | 2 | Never; disabled until Expert mode | Standalone plan + unique phrase + acknowledgement + 10 seconds + device-owner authentication | Irreversible |
+
+### System settings and administrator tools
+
+Two engines were added alongside the original four.
+
+**Settings** write macOS defaults through `/usr/bin/defaults` with a structured argument vector — never a shell string. The value currently in force is read back from the machine before a switch is drawn, so it shows reality rather than an assumption, and the value you reviewed is frozen into the plan before anything is written. Thirty settings cover Finder, the Dock, screenshots and Safari. All are reversible: applying the other value restores the previous behaviour.
+
+**Administrator tools** exist because some maintenance genuinely needs root. macOS presents its own authentication window; Serein never sees, stores or transmits the password, and leaves no privileged helper installed between runs. The argument vector stays structured until the last moment, then every element is single-quoted, so no catalogue value can escape its own argument — a self-check asserts this against a deliberately hostile argument. Administrator privilege is treated as a **permission, not a risk tier**: a module that merely needs a password keeps the risk level its consequences warrant, and carries a separate label. The full reasoning is in [docs/SAFETY.md](docs/SAFETY.md).
 
 The catalogue includes storage and hardware insights, user/system caches, ten browsers, communication apps, Xcode and package-manager artifacts, privacy data, Docker/Homebrew maintenance, Spotlight and LaunchServices repair, and the Recovery/Trash critical boundary. The authoritative inventory, exact targets, limitations, and two-phase storage model are in [docs/FEATURES.md](docs/FEATURES.md) and enforced by tests:
 
 ```swift
-#expect(ActionCatalog.standard.count == 50)
+#expect(ActionCatalog.standard.count == 88)
 #expect(ActionCatalog.sensitive.count == 10)
 #expect(ActionCatalog.critical.count == 2)
-#expect(Set(ActionCatalog.all.map(\.id)).count == 62)
+#expect(Set(ActionCatalog.all.map(\.id)).count == 100)
 ```
 
 ## Install
@@ -157,7 +165,7 @@ Read the threat model and limitations in [docs/SAFETY.md](docs/SAFETY.md).
 ```text
 Sources/SereinApp/
 ├── App/             SwiftUI entry point and macOS lifecycle
-├── Catalog/         authoritative 62-module catalogue
+├── Catalog/         authoritative 100-module catalogue
 ├── Models/          risk, action, scan, recovery, and audit models
 ├── Services/        scan, exact planning, fingerprints, safety, execution, recovery, auth, history
 ├── Verification/    framework-independent self-test harness
@@ -193,7 +201,7 @@ The verification flow:
 | Component | Status |
 |---|---|
 | Native SwiftUI technical preview | Ready |
-| 62-module catalogue | Ready and count-locked |
+| 100-module catalogue | Ready and count-locked |
 | Exact plan, revalidation, write-ahead Recovery and restore | Ready and self-tested |
 | Local Universal 2 artifact | Verified (`arm64` + `x86_64`) |
 | Metadata-clean DMG/ZIP/relative SHA-256 packaging | Verified locally with ad hoc signature |

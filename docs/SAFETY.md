@@ -140,7 +140,7 @@ Only the last category is an actual disk-space reclamation performed by Serein.
 
 ## Risk levels
 
-### Standard — 50
+### Standard — 88
 
 - Eligible for Smart Scan.
 - No risk acknowledgement or delay.
@@ -181,6 +181,32 @@ The action-specific phrases are:
 | Empty Trash | `/usr/bin/osascript -e <fixed Finder script>` | 5 min | Not expected | None |
 
 “No generic shell” does not mean “no script of any kind”: Empty Trash uses a fixed, source-visible AppleScript passed directly to `osascript`. Users may see the macOS Automation permission prompt for Finder.
+
+## System settings
+
+Settings modules write macOS defaults through `/usr/bin/defaults` with a structured argument vector — domain, key, type flag, value — never a shell string. Three properties hold:
+
+- **The displayed state is read, not assumed.** Before a switch is drawn, Serein runs `defaults read <domain> <key>` and matches the result against the module’s declared values. When the key has never been written, the module’s documented macOS default is used instead. A switch therefore reflects the machine, not a guess.
+- **The reviewed value is the applied value.** The chosen option is frozen into the execution plan alongside the fingerprinted `defaults` and `killall` executables. Changing your mind in the library after reviewing a plan does not silently change what executes; the plan carries the value you saw.
+- **Relaunches are tolerant, writes are not.** The `defaults write` must succeed or the module reports failure. The `killall` that follows may fail harmlessly — it does when the target application simply is not running — and that is recorded as a note rather than an error.
+
+Settings are reversible by construction: every module offers at least two values, and applying the other one restores the previous behaviour. They are not staged in Recovery, because no file is moved.
+
+## Administrator execution
+
+Some maintenance genuinely requires root. macOS offers exactly two ways for an application to obtain it: a privileged helper installed with `SMJobBless`, which requires a Developer ID certificate, or `osascript` and its `do shell script … with administrator privileges`, which raises the system authentication window. Serein takes the second.
+
+This means a shell is involved for elevation, which deserves to be stated plainly rather than buried. The property that matters is preserved:
+
+- The executable and its arguments stay a structured vector for the whole pipeline, and the executable is resolved, verified and **fingerprinted in the plan** exactly like any other command.
+- At the last moment each element is wrapped in single quotes, with any embedded quote closed and reopened (`'\''`). No catalogue value can escape its own argument.
+- **Nothing the user types ever reaches a shell.** There is no free-text field anywhere in the elevation path; every argument originates in the compiled catalogue.
+- macOS owns the password dialog. Serein never sees, stores, caches or transmits the password, and no privileged helper is left installed on the system between runs.
+- A declined authorisation is reported as declined, not as a failure of the operation.
+
+Self-checks assert the quoting behaviour against a hostile argument, the AppleScript escaping, the absence of a generic shell among privileged executables, and that every command executable is an absolute path.
+
+**Administrator privilege is a permission, not a risk tier.** Rotating logs as root is not dangerous; it is merely privileged. Modules that need authorisation therefore keep the risk level their actual consequences warrant, and carry a separate “Administrator” label. A self-check enforces that no module is promoted to a higher risk tier simply because it asks for a password.
 
 Command output can include local paths, repository names, image names, or other tool-specific data. Serein stores at most 32 KiB of that output in local History. It is not uploaded or systematically redacted.
 

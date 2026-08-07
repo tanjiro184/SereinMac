@@ -19,8 +19,11 @@ actor ScanEngine {
         )
     }
 
-    func makeExecutionPlan(for actions: [MaintenanceAction]) -> ExecutionPlan {
-        planner.makePlan(for: actions)
+    func makeExecutionPlan(
+        for actions: [MaintenanceAction],
+        preferenceSelections: [String: String] = [:]
+    ) -> ExecutionPlan {
+        planner.makePlan(for: actions, preferenceSelections: preferenceSelections)
     }
 
     func scan(_ action: MaintenanceAction) -> ActionScanResult {
@@ -30,14 +33,24 @@ actor ScanEngine {
         case .recoverableCleanup:
             return scanCleanup(action)
         case .command(let command):
-            let available = command.executableCandidates.contains(where: fileManager.isExecutableFile(atPath:))
+            return commandStatus(actionID: action.id, commands: [command])
+
+        case .commands(let commands):
+            return commandStatus(actionID: action.id, commands: commands)
+
+        case .preference(let spec):
+            let available = fileManager.isExecutableFile(atPath: PreferenceCommandFactory.defaultsPath)
+            let current = currentPreferenceOptionID(for: spec)
+            let label = spec.option(id: current)?.label ?? current
             return ActionScanResult(
                 actionID: action.id,
                 status: available ? .informational : .unavailable,
                 fileCount: 0,
                 candidateBytes: 0,
                 observedBytes: 0,
-                summary: available ? "Ready after review: \(command.preview)" : "Required command is not installed.",
+                summary: available
+                    ? "Currently set to “\(label)”."
+                    : "The defaults command is unavailable.",
                 samplePaths: [],
                 scannedAt: Date()
             )
@@ -56,6 +69,53 @@ actor ScanEngine {
                 scannedAt: Date()
             )
         }
+    }
+
+    private func commandStatus(actionID: String, commands: [CommandSpec]) -> ActionScanResult {
+        let missing = commands.filter {
+            !$0.executableCandidates.contains(where: fileManager.isExecutableFile(atPath:))
+        }
+        let preview = commands.map(\.preview).joined(separator: " · ")
+        let needsAdministrator = commands.contains { $0.privileged }
+        let summary: String
+        if missing.isEmpty {
+            summary = needsAdministrator
+                ? "Ready after review — macOS will ask for administrator authorisation: \(preview)"
+                : "Ready after review: \(preview)"
+        } else {
+            summary = "Required command is not installed: "
+                + missing.flatMap(\.executableCandidates).joined(separator: ", ")
+        }
+        return ActionScanResult(
+            actionID: actionID,
+            status: missing.isEmpty ? .informational : .unavailable,
+            fileCount: 0, candidateBytes: 0, observedBytes: 0,
+            summary: summary, samplePaths: [], scannedAt: Date()
+        )
+    }
+
+    /// Lit la valeur réellement en vigueur pour un réglage. `defaults read` sort
+    /// en erreur quand la clé n'a jamais été écrite : on retombe alors sur le
+    /// comportement par défaut de macOS décrit par le catalogue.
+    func currentPreferenceOptionID(for spec: PreferenceSpec) -> String {
+        guard fileManager.isExecutableFile(atPath: PreferenceCommandFactory.defaultsPath) else {
+            return spec.fallbackOptionID
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: PreferenceCommandFactory.defaultsPath)
+        process.arguments = ["read", spec.domain, spec.key]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return spec.fallbackOptionID }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0,
+              let raw = String(data: data, encoding: .utf8),
+              let match = spec.optionID(matching: raw) else {
+            return spec.fallbackOptionID
+        }
+        return match
     }
 
     private func scanCleanup(_ action: MaintenanceAction) -> ActionScanResult {

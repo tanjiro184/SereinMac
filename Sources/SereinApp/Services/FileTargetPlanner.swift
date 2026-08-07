@@ -21,8 +21,15 @@ struct FileTargetPlanner {
             .appendingPathComponent("Library/Application Support/Serein/Recovery", isDirectory: true)
     }
 
-    func makePlan(for actions: [MaintenanceAction]) -> ExecutionPlan {
-        let planned = actions.map(makePlannedAction)
+    /// `preferenceSelections` associe l'identifiant d'une action `.preference`
+    /// à la valeur choisie dans l'interface. Elle est gelée dans le plan : ce qui
+    /// a été relu est exactement ce qui sera appliqué, même si l'utilisateur
+    /// change d'avis dans la bibliothèque entre la revue et l'exécution.
+    func makePlan(
+        for actions: [MaintenanceAction],
+        preferenceSelections: [String: String] = [:]
+    ) -> ExecutionPlan {
+        let planned = actions.map { makePlannedAction($0, selection: preferenceSelections[$0.id]) }
         return ExecutionPlan(id: UUID(), createdAt: Date(), actions: planned)
     }
 
@@ -52,7 +59,7 @@ struct FileTargetPlanner {
         return inventory.guards
     }
 
-    private func makePlannedAction(_ action: MaintenanceAction) -> PlannedAction {
+    private func makePlannedAction(_ action: MaintenanceAction, selection: String?) -> PlannedAction {
         switch action.operation {
         case .inspect:
             return PlannedAction(
@@ -64,11 +71,70 @@ struct FileTargetPlanner {
             return cleanupPlan(action)
 
         case .command(let command):
-            return commandPlan(action, command: command)
+            return commandPlan(action, commands: [command])
+
+        case .commands(let commands):
+            return commandPlan(action, commands: commands)
+
+        case .preference(let spec):
+            return preferencePlan(action, spec: spec, selection: selection)
 
         case .special(.purgeRecoveryVault):
             return recoveryPurgePlan(action)
         }
+    }
+
+    /// Un réglage n'a pas de cible fichier : on gèle `defaults` (et `killall`
+    /// quand un processus doit être relancé) de la même façon que pour une
+    /// commande, et on note la valeur courante avant modification.
+    private func preferencePlan(
+        _ action: MaintenanceAction,
+        spec: PreferenceSpec,
+        selection: String?
+    ) -> PlannedAction {
+        guard let selection, let option = spec.option(id: selection) else {
+            return PlannedAction(
+                actionID: action.id, operation: action.operation,
+                fileTargets: [], guardTargets: [], observations: [], notes: [],
+                blockingReason: "No value was selected for this setting."
+            )
+        }
+
+        var executables = [PreferenceCommandFactory.defaultsPath]
+        if !spec.relaunch.isEmpty { executables.append(PreferenceCommandFactory.killallPath) }
+
+        var guards: [PlannedFileTarget] = []
+        for executable in executables {
+            guard fileManager.isExecutableFile(atPath: executable) else {
+                return PlannedAction(
+                    actionID: action.id, operation: action.operation,
+                    fileTargets: [], guardTargets: [], observations: [], notes: [],
+                    blockingReason: "Required executable is unavailable: \(executable)"
+                )
+            }
+            do {
+                guards.append(PlannedFileTarget(
+                    id: UUID(), actionID: action.id,
+                    rule: PathRule(executable, scope: .item, label: "Command executable"),
+                    path: executable, displayPath: executable,
+                    fingerprint: try fingerprint(URL(fileURLWithPath: executable))
+                ))
+            } catch {
+                return PlannedAction(
+                    actionID: action.id, operation: action.operation,
+                    fileTargets: [], guardTargets: [], observations: [], notes: [],
+                    blockingReason: "Could not freeze the command executable: \(error.localizedDescription)"
+                )
+            }
+        }
+
+        return PlannedAction(
+            actionID: action.id, operation: action.operation,
+            fileTargets: [], guardTargets: guards, observations: [],
+            notes: ["Will apply \(spec.domain) \(spec.key) → \(option.label)."],
+            blockingReason: nil,
+            preferenceSelection: option.id
+        )
     }
 
     private func cleanupPlan(_ action: MaintenanceAction) -> PlannedAction {
@@ -120,46 +186,62 @@ struct FileTargetPlanner {
         )
     }
 
-    private func commandPlan(_ action: MaintenanceAction, command: CommandSpec) -> PlannedAction {
-        guard let executable = command.executableCandidates.first(where: fileManager.isExecutableFile(atPath:)) else {
-            return PlannedAction(
-                actionID: action.id, operation: action.operation,
-                fileTargets: [], guardTargets: [], observations: [], notes: [],
-                blockingReason: "Required executable is unavailable: \(command.executableCandidates.joined(separator: ", "))"
-            )
+    /// Gèle un exécutable par commande. Une séquence est traitée exactement comme
+    /// une commande unique répétée : chaque binaire est résolu, vérifié exécutable
+    /// et empreinté, de sorte qu'un remplacement entre la revue et l'exécution
+    /// invalide le plan.
+    private func commandPlan(_ action: MaintenanceAction, commands: [CommandSpec]) -> PlannedAction {
+        var guards: [PlannedFileTarget] = []
+        var seenPaths: Set<String> = []
+
+        for command in commands {
+            guard let executable = command.executableCandidates.first(where: fileManager.isExecutableFile(atPath:)) else {
+                return PlannedAction(
+                    actionID: action.id, operation: action.operation,
+                    fileTargets: [], guardTargets: [], observations: [], notes: [],
+                    blockingReason: "Required executable is unavailable: \(command.executableCandidates.joined(separator: ", "))"
+                )
+            }
+            guard seenPaths.insert(executable).inserted else { continue }
+            do {
+                guards.append(PlannedFileTarget(
+                    id: UUID(), actionID: action.id,
+                    rule: PathRule(executable, scope: .item, label: "Command executable"),
+                    path: executable, displayPath: executable,
+                    fingerprint: try fingerprint(URL(fileURLWithPath: executable))
+                ))
+            } catch {
+                return PlannedAction(
+                    actionID: action.id, operation: action.operation,
+                    fileTargets: [], guardTargets: [], observations: [], notes: [],
+                    blockingReason: "Could not freeze the command executable: \(error.localizedDescription)"
+                )
+            }
         }
 
-        do {
-            let executableURL = URL(fileURLWithPath: executable)
-            let executableGuard = PlannedFileTarget(
-                id: UUID(), actionID: action.id,
-                rule: PathRule(executable, scope: .item, label: "Command executable"),
-                path: executable, displayPath: executable,
-                fingerprint: try fingerprint(executableURL)
-            )
-
-            if action.id == "critical.empty-trash" {
+        if action.id == "critical.empty-trash" {
+            do {
                 let inventory = try trashInventory(actionID: action.id)
                 return PlannedAction(
                     actionID: action.id, operation: action.operation,
-                    fileTargets: [], guardTargets: [executableGuard] + inventory.guards,
+                    fileTargets: [], guardTargets: guards + inventory.guards,
                     observations: inventory.observations, notes: inventory.notes,
                     blockingReason: inventory.blockingReason
                 )
+            } catch {
+                return PlannedAction(
+                    actionID: action.id, operation: action.operation,
+                    fileTargets: [], guardTargets: [], observations: [], notes: [],
+                    blockingReason: "Could not inventory the Trash: \(error.localizedDescription)"
+                )
             }
-
-            return PlannedAction(
-                actionID: action.id, operation: action.operation,
-                fileTargets: [], guardTargets: [executableGuard],
-                observations: [], notes: [], blockingReason: nil
-            )
-        } catch {
-            return PlannedAction(
-                actionID: action.id, operation: action.operation,
-                fileTargets: [], guardTargets: [], observations: [], notes: [],
-                blockingReason: "Could not freeze the command executable: \(error.localizedDescription)"
-            )
         }
+
+        return PlannedAction(
+            actionID: action.id, operation: action.operation,
+            fileTargets: [], guardTargets: guards,
+            observations: [], notes: [], blockingReason: nil
+        )
     }
 
     private func recoveryPurgePlan(_ action: MaintenanceAction) -> PlannedAction {

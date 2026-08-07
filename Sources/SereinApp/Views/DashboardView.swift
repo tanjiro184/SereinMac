@@ -52,7 +52,7 @@ struct DashboardView: View {
                 Circle()
                     .stroke(Color.white.opacity(0.09), lineWidth: 14)
                 Circle()
-                    .trim(from: 0, to: min(1, Double(state.scanResults.count) / 50.0))
+                    .trim(from: 0, to: min(1, Double(state.scanResults.count) / Double(max(1, ActionCatalog.standard.count))))
                     .stroke(
                         AngularGradient(colors: [SereinTheme.teal, SereinTheme.ice, SereinTheme.violet, SereinTheme.teal], center: .center),
                         style: StrokeStyle(lineWidth: 14, lineCap: .round)
@@ -62,7 +62,7 @@ struct DashboardView: View {
                 VStack(spacing: 3) {
                     Text("\(state.scanResults.count)")
                         .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
-                    Text("of 50 reviewed")
+                    Text("of \(ActionCatalog.standard.count) reviewed")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -74,7 +74,7 @@ struct DashboardView: View {
                     Text(state.scanResults.isEmpty ? "Begin with a trustworthy baseline" : "Your local picture is taking shape")
                         .font(.title2.bold())
                     Text(state.scanResults.isEmpty
-                         ? "Fifty standard modules inspect storage, caches, development tools, and system signals. Sensitive actions stay out of Smart Scan."
+                         ? "\(ActionCatalog.standard.count) standard modules inspect storage, caches, system settings, network, development tools, and system signals. Sensitive actions stay out of Smart Scan."
                          : "\(state.readyResultCount) modules found recoverable candidates. Nothing changes until you approve a reviewed plan.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -93,7 +93,7 @@ struct DashboardView: View {
                     Button {
                         state.selectedPage = .library
                     } label: {
-                        Label("Explore all 62", systemImage: "square.stack.3d.up")
+                        Label("Explore all \(ActionCatalog.all.count)", systemImage: "square.stack.3d.up")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -103,7 +103,7 @@ struct DashboardView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .leading, spacing: 16) {
-                MetricPill(value: "50", label: "standard", icon: "checkmark.circle.fill", color: SereinTheme.teal)
+                MetricPill(value: "\(ActionCatalog.standard.count)", label: "standard", icon: "checkmark.circle.fill", color: SereinTheme.teal)
                 MetricPill(value: "10", label: "use with care", icon: "exclamationmark.triangle.fill", color: SereinTheme.warning)
                 MetricPill(value: "2", label: "extreme caution", icon: "exclamationmark.octagon.fill", color: SereinTheme.critical)
             }

@@ -57,6 +57,10 @@ final class AppState: ObservableObject {
     @Published var showExecutionConfirmation = false
     @Published private(set) var pendingExecutionIDs: Set<String> = []
     @Published private(set) var pendingPlan: ExecutionPlan?
+    /// Valeur choisie pour chaque module `.preference`, par identifiant d'action.
+    /// Initialisée avec l'état réellement en vigueur sur la machine.
+    @Published var preferenceSelections: [String: String] = [:]
+    @Published private(set) var isReadingPreferences = false
 
     let actions = ActionCatalog.all
     private let scanEngine: ScanEngine
@@ -182,9 +186,13 @@ final class AppState: ObservableObject {
         isPlanning = true
         currentActivity = "Freezing an exact execution plan"
         let targetIDs = pendingExecutionIDs
+        let selections = preferenceSelections
         Task { [weak self] in
             guard let self else { return }
-            let plan = await self.scanEngine.makeExecutionPlan(for: targets)
+            let plan = await self.scanEngine.makeExecutionPlan(
+                for: targets,
+                preferenceSelections: selections
+            )
             guard self.pendingExecutionIDs == targetIDs else {
                 self.isPlanning = false
                 return
@@ -201,9 +209,49 @@ final class AppState: ObservableObject {
         pendingPlan = nil
     }
 
+    // MARK: - Réglages système
+
+    var preferenceActions: [(id: String, spec: PreferenceSpec)] {
+        actions.compactMap { action in
+            guard case .preference(let spec) = action.operation else { return nil }
+            return (action.id, spec)
+        }
+    }
+
+    /// Lit sur la machine la valeur en vigueur de chaque réglage, pour que les
+    /// interrupteurs reflètent la réalité et non une valeur supposée.
+    func refreshPreferenceStates() {
+        let specs = preferenceActions
+        guard !specs.isEmpty, !isReadingPreferences else { return }
+        isReadingPreferences = true
+        Task { [weak self] in
+            guard let self else { return }
+            var resolved: [String: String] = [:]
+            for entry in specs {
+                resolved[entry.id] = await self.scanEngine.currentPreferenceOptionID(for: entry.spec)
+            }
+            self.preferenceSelections.merge(resolved) { _, fresh in fresh }
+            self.isReadingPreferences = false
+        }
+    }
+
+    /// Choisit la valeur d'un réglage. Le module est sélectionné du même geste
+    /// s'il ne l'était pas : choisir une valeur sans rien appliquer n'aurait
+    /// aucun sens.
+    func selectPreference(_ action: MaintenanceAction, optionID: String) {
+        guard case .preference(let spec) = action.operation, spec.option(id: optionID) != nil else { return }
+        preferenceSelections[action.id] = optionID
+        if !selectedActionIDs.contains(action.id) { toggle(action) }
+    }
+
+    func preferenceSelection(for action: MaintenanceAction) -> String? {
+        guard case .preference(let spec) = action.operation else { return nil }
+        return preferenceSelections[action.id] ?? spec.fallbackOptionID
+    }
+
     func smartScan() {
         let standardActions = actions.filter { $0.risk == .standard }
-        scan(standardActions, label: "Scanning 50 standard modules")
+        scan(standardActions, label: "Scanning \(standardActions.count) standard modules")
     }
 
     func scanSelection() {

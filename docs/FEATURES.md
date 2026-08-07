@@ -1,8 +1,8 @@
 # Serein feature catalogue
 
-This document is the human-readable inventory for Serein 0.1.0. The executable source of truth is [`ActionCatalog.swift`](../Sources/SereinApp/Catalog/ActionCatalog.swift); automated checks lock the catalogue to **50 standard**, **10 use-with-care**, and **2 extreme-caution** modules with 62 unique identifiers.
+This document is the human-readable inventory for Serein 0.1.0. The executable source of truth is [`ActionCatalog.swift`](../Sources/SereinApp/Catalog/ActionCatalog.swift); automated checks lock the catalogue to **88 standard**, **10 use-with-care**, and **2 extreme-caution** modules with 100 unique identifiers.
 
-> A module is a reviewed configuration of one of four engines. “62 modules” does not mean 62 unrelated cleanup engines.
+> A module is a reviewed configuration of one of six engines. “100 modules” does not mean 100 unrelated cleanup engines.
 
 ## Operation model
 
@@ -17,7 +17,7 @@ Risk and operation are separate dimensions:
 
 | Risk | Total | Inspect | Recovery staging | Fixed command | Special |
 |---|---:|---:|---:|---:|---:|
-| Standard | 50 | 8 | 42 | 0 | 0 |
+| Standard | 88 | 8 | 42 | 8 | 30 |
 | Use with care | 10 | 0 | 5 | 5 | 0 |
 | Extreme caution | 2 | 0 | 0 | 1 | 1 |
 
@@ -28,9 +28,9 @@ Nine modules are selected on first launch:
 - all eight read-only insights;
 - `system.user-logs`.
 
-Smart Scan inspects all 50 standard modules, but a scan is not permission to mutate a target. Before every simulation or real run, Serein creates a new five-minute execution plan containing exact top-level targets, sizes, rule roots, and whole-tree metadata fingerprints. Sensitive and critical modules never enter Smart Care. Critical modules replace the current selection and must execute one at a time.
+Smart Scan inspects all 88 standard modules, but a scan is not permission to mutate a target. Before every simulation or real run, Serein creates a new five-minute execution plan containing exact top-level targets, sizes, rule roots, and whole-tree metadata fingerprints. Sensitive and critical modules never enter Smart Care. Critical modules replace the current selection and must execute one at a time.
 
-## 50 standard modules
+## 88 standard modules
 
 ### Read-only insights — 8
 

@@ -11,7 +11,7 @@ struct SmartCareView: View {
                         SectionHeader(
                             eyebrow: "SAFE BY DEFAULT",
                             title: "Smart Care",
-                            subtitle: "Review 50 standard modules locally. Sensitive and critical actions are never included here."
+                            subtitle: "Review \(ActionCatalog.standard.count) standard modules locally. Sensitive and critical actions are never included here."
                         )
                         Spacer()
                         Button {

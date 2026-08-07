@@ -12,20 +12,77 @@ struct SereinSelfTestMain {
         print("Catalog inventory: \(ActionCatalog.standard.count) standard, \(ActionCatalog.sensitive.count) sensitive, \(ActionCatalog.critical.count) critical, \(ActionCatalog.all.count) total")
         if !duplicateIDs.isEmpty { print("Duplicate identifiers: \(duplicateIDs.joined(separator: ", "))") }
 
-        check(ActionCatalog.all.count == 62, "catalog contains 62 actions", failures: &failures)
-        check(ActionCatalog.standard.count == 50, "catalog contains 50 standard actions", failures: &failures)
+        check(ActionCatalog.all.count == 100, "catalog contains 100 actions", failures: &failures)
+        check(ActionCatalog.standard.count == 88, "catalog contains 88 standard actions", failures: &failures)
         check(ActionCatalog.sensitive.count == 10, "catalog contains 10 sensitive actions", failures: &failures)
         check(ActionCatalog.critical.count == 2, "catalog contains 2 critical actions", failures: &failures)
-        check(Set(ActionCatalog.all.map(\.id)).count == 62, "all action identifiers are unique", failures: &failures)
+        check(Set(ActionCatalog.all.map(\.id)).count == 100, "all action identifiers are unique", failures: &failures)
         check(ActionCatalog.all.filter { $0.risk != .standard }.allSatisfy { !$0.defaultSelected }, "elevated actions are never preselected", failures: &failures)
         check(ActionCatalog.critical.allSatisfy { !$0.reversible }, "critical actions are marked irreversible", failures: &failures)
 
+        // `commandSpecs` couvre désormais les trois formes : commande unique,
+        // séquence, et les commandes dérivées d'un réglage.
         let forbiddenShells = Set(["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/env"])
-        let commandSpecs = ActionCatalog.all.compactMap { action -> CommandSpec? in
-            if case .command(let command) = action.operation { return command }
+        let commandSpecs = ActionCatalog.all.flatMap { $0.operation.commandSpecs }
+        check(commandSpecs.allSatisfy { forbiddenShells.isDisjoint(with: $0.executableCandidates) }, "no generic shell command is configured", failures: &failures)
+        check(
+            commandSpecs.allSatisfy { $0.executableCandidates.allSatisfy { $0.hasPrefix("/") } },
+            "every command executable is an absolute path",
+            failures: &failures
+        )
+
+        // Réglages système : toute option doit être atteignable, et la valeur de
+        // repli doit exister — sans quoi un interrupteur afficherait un état qui
+        // ne correspond à aucune valeur applicable.
+        let preferenceSpecs = ActionCatalog.all.compactMap { action -> PreferenceSpec? in
+            if case .preference(let spec) = action.operation { return spec }
             return nil
         }
-        check(commandSpecs.allSatisfy { forbiddenShells.isDisjoint(with: $0.executableCandidates) }, "no generic shell command is configured", failures: &failures)
+        check(preferenceSpecs.count == 30, "catalog exposes 30 system settings", failures: &failures)
+        check(preferenceSpecs.allSatisfy { $0.options.count >= 2 }, "every setting offers at least two values", failures: &failures)
+        check(
+            preferenceSpecs.allSatisfy { $0.option(id: $0.fallbackOptionID) != nil },
+            "every setting has a reachable fallback value",
+            failures: &failures
+        )
+        check(
+            preferenceSpecs.allSatisfy { Set($0.options.map(\.id)).count == $0.options.count },
+            "setting values have unique identifiers",
+            failures: &failures
+        )
+        check(
+            preferenceSpecs.allSatisfy { spec in
+                spec.options.allSatisfy { option in
+                    PreferenceCommandFactory.writeCommand(for: spec, option: option)
+                        .executableCandidates == [PreferenceCommandFactory.defaultsPath]
+                }
+            },
+            "settings are written only through /usr/bin/defaults",
+            failures: &failures
+        )
+
+        // Élévation de privilèges : le vecteur d'arguments est mis entre
+        // apostrophes avant d'atteindre `do shell script`, donc aucune valeur du
+        // catalogue ne peut s'échapper de son argument.
+        let hostile = "a'; rm -rf ~ #"
+        let quoted = ActionExecutor.singleQuoted(hostile)
+        check(quoted == "'a'\\''; rm -rf ~ #'", "argument quoting neutralises embedded quotes", failures: &failures)
+        check(
+            ActionExecutor.appleScriptEscaped("say \"hi\" \\ now") == "say \\\"hi\\\" \\\\ now",
+            "AppleScript escaping doubles backslashes and quotes",
+            failures: &failures
+        )
+        let privilegedSpecs = commandSpecs.filter(\.privileged)
+        check(
+            privilegedSpecs.allSatisfy { forbiddenShells.isDisjoint(with: $0.executableCandidates) },
+            "privileged commands never target a generic shell",
+            failures: &failures
+        )
+        check(
+            ActionCatalog.all.filter { $0.operation.requiresAdministrator }.allSatisfy { $0.risk == .standard },
+            "administrator privilege is a permission, not a risk tier",
+            failures: &failures
+        )
 
         do {
             try testPathPolicy()
